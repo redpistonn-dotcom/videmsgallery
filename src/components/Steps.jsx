@@ -22,7 +22,7 @@ export default function Steps({ current }) {
         )
         return (
           <li key={label} className={state} aria-current={n === current ? 'step' : undefined}>
-            {to && n < current && current !== 4 ? <Link to={to}>{inner}</Link> : inner}
+            {to && n < current && current !== 4 ? <Link to={to} aria-label={`Back to ${label}`}>{inner}</Link> : inner}
           </li>
         )
       })}

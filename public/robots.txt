@@ -1,0 +1,18 @@
+# Videm's Gallery storefront
+User-agent: *
+Allow: /
+# Private or per-person pages: no value in search results
+Disallow: /cart
+Disallow: /checkout
+Disallow: /order/
+Disallow: /track
+Disallow: /account
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /reset-password
+Disallow: /wishlist
+Disallow: /api/
+
+# Add the real sitemap once the production domain is known:
+# Sitemap: https://YOUR-DOMAIN/sitemap.xml

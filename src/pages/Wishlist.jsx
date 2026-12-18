@@ -1,52 +1,70 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import FurnitureArt from '../components/FurnitureArt'
 import ProductCard from '../components/ProductCard'
+import { EmptyState, ErrorState, GridSkeleton } from '../components/ui/States'
 import { useWishlist } from '../context/WishlistContext'
 import { useCart } from '../context/CartContext'
-import { byId } from '../data/catalog'
+import { useAuth } from '../context/AuthContext'
+import { useQuery } from '../hooks/useQuery'
+import { api } from '../lib/api'
+import { getProducts } from '../lib/shop'
+import { productLine } from '../lib/cartItem'
+import { useSeo } from '../lib/seo'
 
 export default function Wishlist() {
-  const { ids, clear } = useWishlist()
+  const { ids, clear, synced } = useWishlist()
+  const { isAuthed, loading: authLoading } = useAuth()
   const { add } = useCart()
   const [confirm, setConfirm] = useState(false)
-  const list = ids.map((id) => byId[id]).filter(Boolean)
-  const buyable = list.filter((p) => p.stock !== 'out')
+  useSeo({ title: 'Your wishlist', noindex: true })
 
-  const addAll = () => buyable.forEach((p) => add({ key: p.id, name: p.name, price: p.price, kind: p.kind, tone: p.tone, meta: p.material }))
+  // Which products to fetch is fixed when the page opens: removing a heart only filters the list, it never refetches.
+  const initial = useRef(ids)
+  const fetchedFor = isAuthed ? 'me' : initial.current.join(',')
+  const q = useQuery(['wishlist', fetchedFor],
+    (signal) => (isAuthed
+      ? api.get('/me/wishlist', { signal }).then((r) => r.items.map((i) => i.product))
+      : initial.current.length ? getProducts({ ids: initial.current, limit: 60 }, signal).then((r) => r.items) : Promise.resolve([])),
+    { enabled: !authLoading, staleTime: 0 })
+
+  const byId = new Map((q.data || []).map((p) => [p.id, p]))
+  // newly saved products (not in the fetched set) are skipped here; they appear after the next visit
+  const list = ids.map((id) => byId.get(id)).filter(Boolean)
+  const buyable = list.filter((p) => p.stock !== 'out')
 
   return (
     <main className="wrap shop">
       <nav className="crumbs" aria-label="Breadcrumb"><Link to="/">Home</Link><span>/</span><span>Wishlist</span></nav>
       <header className="shop-head">
         <h1>Your wishlist</h1>
-        <p>{list.length} {list.length === 1 ? 'item' : 'items'}</p>
+        <p role="status">{q.data ? `${list.length} ${list.length === 1 ? 'item' : 'items'}` : ''}</p>
       </header>
 
-      {list.length ? (
-        <>
-          <div className="wish-bar">
-            <button className="btn btn-primary" onClick={addAll} disabled={!buyable.length}>Add all to cart</button>
-            {confirm ? (
-              <span className="wish-confirm" role="alert">
-                Remove all {list.length}?
-                <button className="link-btn" onClick={() => { clear(); setConfirm(false) }}>Yes, remove</button>
-                <button className="link-btn" onClick={() => setConfirm(false)} autoFocus>Cancel</button>
-              </span>
-            ) : (
-              <button className="link-btn" onClick={() => setConfirm(true)}>Clear wishlist</button>
-            )}
-          </div>
-          <div className="p-grid">{list.map((p) => <ProductCard key={p.id} p={p} />)}</div>
-        </>
-      ) : (
-        <div className="empty">
-          <div className="empty-art" aria-hidden="true"><FurnitureArt kind="sofa" tone="#7B1E2E" /></div>
-          <p className="serif">Your wishlist is empty</p>
-          <p>Tap the heart on any product to save it here. Saved on this device.</p>
-          <Link to="/shop" className="btn btn-primary">Browse furniture</Link>
-        </div>
-      )}
+      {q.error ? <ErrorState error={q.error} onRetry={q.refetch} />
+        : q.loading || authLoading || (isAuthed && !synced) ? <GridSkeleton n={4} label="Loading your wishlist" />
+        : list.length ? (
+          <>
+            <div className="wish-bar">
+              <button className="btn btn-primary" onClick={() => buyable.forEach((p) => add(productLine(p)))} disabled={!buyable.length}>Add all to cart</button>
+              {confirm ? (
+                <span className="wish-confirm" role="alert">
+                  Remove all {list.length}?
+                  <button className="link-btn" onClick={() => { clear(); setConfirm(false) }}>Yes, remove</button>
+                  <button className="link-btn" onClick={() => setConfirm(false)} autoFocus>Cancel</button>
+                </span>
+              ) : (
+                <button className="link-btn" onClick={() => setConfirm(true)}>Clear wishlist</button>
+              )}
+            </div>
+            <h2 className="sr-only">Saved products</h2>
+            <div className="p-grid">{list.map((p) => <ProductCard key={p.id} p={p} from="wishlist" />)}</div>
+            {!isAuthed && <p className="fine wish-note">Saved on this device. <Link to="/login" state={{ from: '/wishlist' }}>Sign in</Link> to keep your wishlist on every device.</p>}
+          </>
+        ) : (
+          <EmptyState title="Your wishlist is empty" action={<Link to="/shop" className="btn btn-primary">Browse furniture</Link>}>
+            Tap the heart on any product to save it here.{isAuthed ? '' : ' Saved on this device until you sign in.'}
+          </EmptyState>
+        )}
     </main>
   )
 }
